@@ -25,6 +25,9 @@ DATA_DIR = os.path.join(BASE_DIR, "data")
 DATA_FILE = os.path.join(DATA_DIR, "data.json")
 SCREEN_IMAGE_PATH = os.path.join(DATA_DIR, "screen.png")
 
+# Authentication configuration (Default password: Bao506333)
+ADMIN_PASSWORD = os.environ.get("KINDLE_ADMIN_PASSWORD", "Bao506333")
+
 os.makedirs(DATA_DIR, exist_ok=True)
 
 # Curated high-frequency English vocabulary database for instant shuffle
@@ -382,12 +385,38 @@ HTML_PAGE = """<!DOCTYPE html>
       pointer-events: none;
     }
     .toast.show { opacity: 1; }
+
+    /* Modal dialog */
+    .modal-overlay {
+      position: fixed;
+      top: 0; left: 0; right: 0; bottom: 0;
+      background: rgba(17, 24, 39, 0.7);
+      backdrop-filter: blur(4px);
+      z-index: 2000;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 20px;
+    }
+    .modal-card {
+      background: #fff;
+      border-radius: 16px;
+      padding: 26px 22px;
+      width: 100%;
+      max-width: 360px;
+      text-align: center;
+      box-shadow: 0 10px 25px rgba(0,0,0,0.25);
+    }
+    .modal-icon { font-size: 36px; margin-bottom: 8px; }
   </style>
 </head>
 <body>
   <div class="header">
     <h1>📖 Kindle 同步看板</h1>
-    <span class="badge" id="syncStatus">实时同步已开启</span>
+    <div style="display: flex; align-items: center; gap: 8px;">
+      <span class="badge" id="syncStatus">实时同步已开启</span>
+      <button class="action-btn" style="color: #9ca3af; font-size: 13px; padding: 2px 6px;" onclick="lockDashboard()" title="锁定看板">🔒 锁定</button>
+    </div>
   </div>
 
   <div class="container">
@@ -449,8 +478,91 @@ HTML_PAGE = """<!DOCTYPE html>
 
   <div id="toast" class="toast">操作成功</div>
 
+  <!-- 管理密码验证弹窗 -->
+  <div id="authModal" class="modal-overlay" style="display: none;">
+    <div class="modal-card">
+      <div class="modal-icon">🔐</div>
+      <h2 style="margin: 0 0 6px 0; font-size: 18px; color: #111827;">Kindle 看板管理验证</h2>
+      <p style="color: #6b7280; font-size: 13px; margin: 0 0 16px 0;">请输入管理密码以查看与修改看板内容</p>
+      <input type="password" id="authPasswordInput" placeholder="输入管理密码..." style="width: 100%; margin-bottom: 6px;" onkeydown="if(event.key==='Enter') submitAuth()">
+      <div id="authError" style="color: #ef4444; font-size: 13px; min-height: 18px; margin-bottom: 10px;"></div>
+      <button class="btn" style="width: 100%; justify-content: center;" onclick="submitAuth()">验证并解锁</button>
+    </div>
+  </div>
+
   <script>
+    const TOKEN_KEY = 'kindle_board_token';
     let appData = { todos: [], words: [], note: "" };
+
+    function getAuthToken() {
+      return localStorage.getItem(TOKEN_KEY) || '';
+    }
+
+    function showAuthModal(errMsg = '') {
+      const modal = document.getElementById('authModal');
+      const err = document.getElementById('authError');
+      err.innerText = errMsg;
+      modal.style.display = 'flex';
+      setTimeout(() => {
+        const inp = document.getElementById('authPasswordInput');
+        if (inp) inp.focus();
+      }, 100);
+    }
+
+    function hideAuthModal() {
+      document.getElementById('authModal').style.display = 'none';
+      document.getElementById('authError').innerText = '';
+      document.getElementById('authPasswordInput').value = '';
+    }
+
+    function lockDashboard() {
+      localStorage.removeItem(TOKEN_KEY);
+      appData = { todos: [], words: [], note: "" };
+      renderUI();
+      showAuthModal();
+      showToast('已锁定管理面板');
+    }
+
+    async function submitAuth() {
+      const input = document.getElementById('authPasswordInput');
+      const password = input.value.trim();
+      if (!password) {
+        document.getElementById('authError').innerText = '请输入管理密码';
+        return;
+      }
+      try {
+        const res = await fetch('./api/auth', {
+          method: 'POST',
+          headers: {'Content-Type': 'application/json'},
+          body: JSON.stringify({ password })
+        });
+        const data = await res.json();
+        if (res.ok && data.ok) {
+          localStorage.setItem(TOKEN_KEY, data.token || password);
+          hideAuthModal();
+          showToast('验证通过，已解锁');
+          await loadData();
+        } else {
+          document.getElementById('authError').innerText = data.error || '密码错误，请重试';
+        }
+      } catch (e) {
+        document.getElementById('authError').innerText = '网络连接失败，请重试';
+      }
+    }
+
+    async function apiRequest(url, method = 'GET', body = null) {
+      const token = getAuthToken();
+      const headers = {'Content-Type': 'application/json'};
+      if (token) headers['X-Auth-Token'] = token;
+      const opts = { method, headers };
+      if (body) opts.body = JSON.stringify(body);
+      const res = await fetch(url, opts);
+      if (res.status === 401) {
+        showAuthModal('密码未设置或已失效，请重新输入');
+        throw new Error('Unauthorized');
+      }
+      return await res.json();
+    }
 
     function showToast(msg) {
       const toast = document.getElementById('toast');
@@ -460,9 +572,13 @@ HTML_PAGE = """<!DOCTYPE html>
     }
 
     async function loadData() {
+      if (!getAuthToken()) {
+        showAuthModal();
+        return;
+      }
       try {
-        const res = await fetch('./api/data');
-        appData = await res.json();
+        appData = await apiRequest('./api/data');
+        hideAuthModal();
         renderUI();
       } catch (e) {
         console.error(e);
@@ -517,45 +633,25 @@ HTML_PAGE = """<!DOCTYPE html>
       const text = input.value.trim();
       if (!text) return;
       input.value = '';
-      const res = await fetch('./api/todo', {
-        method: 'POST',
-        headers: {'Content-Type': 'application/json'},
-        body: JSON.stringify({ action: 'add', text })
-      });
-      appData = await res.json();
+      appData = await apiRequest('./api/todo', 'POST', { action: 'add', text });
       renderUI();
       showToast('已添加待办并同步');
     }
 
     async function toggleTodo(id) {
-      const res = await fetch('./api/todo', {
-        method: 'POST',
-        headers: {'Content-Type': 'application/json'},
-        body: JSON.stringify({ action: 'toggle', id })
-      });
-      appData = await res.json();
+      appData = await apiRequest('./api/todo', 'POST', { action: 'toggle', id });
       renderUI();
       showToast('状态已更新');
     }
 
     async function deleteTodo(id) {
-      const res = await fetch('./api/todo', {
-        method: 'POST',
-        headers: {'Content-Type': 'application/json'},
-        body: JSON.stringify({ action: 'delete', id })
-      });
-      appData = await res.json();
+      appData = await apiRequest('./api/todo', 'POST', { action: 'delete', id });
       renderUI();
       showToast('已删除待办');
     }
 
     async function clearCompleted() {
-      const res = await fetch('./api/todo', {
-        method: 'POST',
-        headers: {'Content-Type': 'application/json'},
-        body: JSON.stringify({ action: 'clear_done' })
-      });
-      appData = await res.json();
+      appData = await apiRequest('./api/todo', 'POST', { action: 'clear_done' });
       renderUI();
       showToast('已清理已完成事项');
     }
@@ -566,46 +662,26 @@ HTML_PAGE = """<!DOCTYPE html>
       if (!word) return;
       input.value = '';
       showToast('正在联网解析单词...');
-      const res = await fetch('./api/word', {
-        method: 'POST',
-        headers: {'Content-Type': 'application/json'},
-        body: JSON.stringify({ action: 'add', word })
-      });
-      appData = await res.json();
+      appData = await apiRequest('./api/word', 'POST', { action: 'add', word });
       renderUI();
       showToast('单词添加成功');
     }
 
     async function addRandomWord() {
-      const res = await fetch('./api/word', {
-        method: 'POST',
-        headers: {'Content-Type': 'application/json'},
-        body: JSON.stringify({ action: 'random' })
-      });
-      appData = await res.json();
+      appData = await apiRequest('./api/word', 'POST', { action: 'random' });
       renderUI();
       showToast('已抽取新单词');
     }
 
     async function deleteWord(index) {
-      const res = await fetch('./api/word', {
-        method: 'POST',
-        headers: {'Content-Type': 'application/json'},
-        body: JSON.stringify({ action: 'delete', index })
-      });
-      appData = await res.json();
+      appData = await apiRequest('./api/word', 'POST', { action: 'delete', index });
       renderUI();
       showToast('生词已移除');
     }
 
     async function saveNote() {
       const note = document.getElementById('noteInput').value.trim();
-      const res = await fetch('./api/note', {
-        method: 'POST',
-        headers: {'Content-Type': 'application/json'},
-        body: JSON.stringify({ note })
-      });
-      appData = await res.json();
+      appData = await apiRequest('./api/note', 'POST', { note });
       renderUI();
       showToast('便签已保存');
     }
@@ -633,6 +709,26 @@ class KindleDashboardHandler(BaseHTTPRequestHandler):
     def log_message(self, format, *args):
         # Keep logs concise
         sys.stderr.write("%s - - [%s] %s\n" % (self.address_string(), self.log_date_time_string(), format % args))
+
+    def is_authenticated(self):
+        token = self.headers.get("X-Auth-Token")
+        if not token:
+            auth = self.headers.get("Authorization", "")
+            if auth.startswith("Bearer "):
+                token = auth[7:].strip()
+        if not token:
+            url = urllib.parse.urlparse(self.path)
+            q = urllib.parse.parse_qs(url.query)
+            if "token" in q and q["token"]:
+                token = q["token"][0]
+        return token == ADMIN_PASSWORD
+
+    def _send_unauthorized(self):
+        self.send_response(401)
+        self.send_header("Content-Type", "application/json; charset=utf-8")
+        self.send_header("Cache-Control", "no-cache")
+        self.end_headers()
+        self.wfile.write(json.dumps({"ok": False, "error": "Unauthorized", "message": "需要输入管理密码"}).encode("utf-8"))
 
     def do_GET(self):
         url = urllib.parse.urlparse(self.path)
@@ -720,6 +816,9 @@ class KindleDashboardHandler(BaseHTTPRequestHandler):
             return
 
         elif path == "/api/data":
+            if not self.is_authenticated():
+                self._send_unauthorized()
+                return
             data = load_data()
             self.send_response(200)
             self.send_header("Content-Type", "application/json; charset=utf-8")
@@ -748,6 +847,23 @@ class KindleDashboardHandler(BaseHTTPRequestHandler):
             req_json = json.loads(body) if body else {}
         except Exception:
             req_json = {}
+
+        if path == "/api/auth":
+            submitted_pass = req_json.get("password", "")
+            if submitted_pass == ADMIN_PASSWORD:
+                self._send_json({"ok": True, "token": ADMIN_PASSWORD})
+            else:
+                self.send_response(401)
+                self.send_header("Content-Type", "application/json; charset=utf-8")
+                self.send_header("Cache-Control", "no-cache")
+                self.end_headers()
+                self.wfile.write(json.dumps({"ok": False, "error": "管理密码错误"}).encode("utf-8"))
+            return
+
+        if path in ("/api/todo", "/api/word", "/api/note"):
+            if not self.is_authenticated():
+                self._send_unauthorized()
+                return
 
         data = load_data()
 
