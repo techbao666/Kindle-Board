@@ -20,9 +20,11 @@ from http.server import BaseHTTPRequestHandler, HTTPServer
 try:
     from renderer import DEFAULT_LAYOUT, clean_trans, render_dashboard
     from weather import get_weather_data, resolve_city, weather_fingerprint
+    from vocab_db import get_catalog, get_word_pool, lookup_builtin_word
 except ImportError:
     from .renderer import DEFAULT_LAYOUT, clean_trans, render_dashboard
     from .weather import get_weather_data, resolve_city, weather_fingerprint
+    from .vocab_db import get_catalog, get_word_pool, lookup_builtin_word
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 DATA_DIR = os.path.join(BASE_DIR, "data")
@@ -295,7 +297,110 @@ def normalize_data(data):
     data["layout"] = normalize_layout(data.get("layout"))
     if not isinstance(data.get("kindle_status"), dict):
         data["kindle_status"] = {}
+    vs = data.get("vocab_state")
+    if not isinstance(vs, dict):
+        vs = {}
+    vs.setdefault("book", "pep_3a")
+    vs.setdefault("unit", "all")
+    if "no_repeat" not in vs:
+        vs["no_repeat"] = True
+    else:
+        vs["no_repeat"] = bool(vs["no_repeat"])
+    if not isinstance(vs.get("seen_map"), dict):
+        vs["seen_map"] = {}
+    data["vocab_state"] = vs
     return data
+
+
+def _vocab_scope_key(vs):
+    return f"{vs.get('book', 'pep_3a')}:{vs.get('unit', 'all')}"
+
+
+def get_vocab_progress(data):
+    vs = data.get("vocab_state") or {}
+    book = vs.get("book", "pep_3a")
+    unit = vs.get("unit", "all")
+    pool = get_word_pool(book, unit)
+    pool_keys = {w["word"].lower() for w in pool}
+    scope = _vocab_scope_key(vs)
+    seen_raw = (vs.get("seen_map") or {}).get(scope) or []
+    seen_valid = [w for w in seen_raw if str(w).lower() in pool_keys]
+    return {
+        "scope": scope,
+        "book": book,
+        "unit": unit,
+        "no_repeat": bool(vs.get("no_repeat", True)),
+        "seen": len(set(w.lower() for w in seen_valid)),
+        "total": len(pool),
+    }
+
+
+def draw_words_from_scope(data, count=6, replace_all=True):
+    """Draw `count` words from the selected book/unit with optional non-repeating round tracking."""
+    import random
+
+    vs = data["vocab_state"]
+    book = vs.get("book", "pep_3a")
+    unit = vs.get("unit", "all")
+    no_repeat = bool(vs.get("no_repeat", True))
+    scope = _vocab_scope_key(vs)
+
+    pool = get_word_pool(book, unit)
+    if not pool:
+        return [], False
+
+    count = max(1, min(count, len(pool)))
+    current_keys = {str(w.get("word", "")).lower() for w in (data.get("words") or [])}
+    seen_map = vs.setdefault("seen_map", {})
+    round_completed = False
+
+    if no_repeat:
+        # Ensure currently displayed words that belong to this pool are marked seen
+        pool_keys = {w["word"].lower() for w in pool}
+        seen_set = {str(x).lower() for x in (seen_map.get(scope) or []) if str(x).lower() in pool_keys}
+        seen_set |= (current_keys & pool_keys)
+
+        remaining = [w for w in pool if w["word"].lower() not in seen_set]
+        if len(remaining) >= count:
+            chosen = random.sample(remaining, count)
+            seen_set |= {w["word"].lower() for w in chosen}
+        else:
+            # Take all remaining words, then start a fresh round to fill the rest
+            chosen = list(remaining)
+            random.shuffle(chosen)
+            chosen_keys = {w["word"].lower() for w in chosen}
+            need = count - len(chosen)
+            fresh_pool = [w for w in pool if w["word"].lower() not in chosen_keys]
+            if need > 0 and fresh_pool:
+                extra = random.sample(fresh_pool, min(need, len(fresh_pool)))
+                chosen.extend(extra)
+                seen_set = {w["word"].lower() for w in extra}
+            else:
+                seen_set = set()
+            round_completed = True
+
+        seen_map[scope] = sorted(seen_set)
+    else:
+        # Pure random without repeat inside the batch; prefer avoiding current screen words
+        preferred = [w for w in pool if w["word"].lower() not in current_keys]
+        if len(preferred) >= count:
+            chosen = random.sample(preferred, count)
+        else:
+            chosen = list(preferred)
+            random.shuffle(chosen)
+            chosen_keys = {w["word"].lower() for w in chosen}
+            rest = [w for w in pool if w["word"].lower() not in chosen_keys]
+            chosen.extend(random.sample(rest, min(count - len(chosen), len(rest))))
+
+    if replace_all:
+        data["words"] = chosen
+    else:
+        for w in chosen:
+            data["words"] = [x for x in data["words"] if str(x.get("word", "")).lower() != w["word"].lower()]
+            data["words"].insert(0, w)
+        data["words"] = data["words"][:6]
+
+    return chosen, round_completed
 
 
 def record_kindle_battery(data, query):
@@ -417,19 +522,27 @@ def save_data(data, force_weather=False):
     return data
 
 
-def build_client_payload(data, weather_data=None):
-    """Return data enriched with current weather snapshot and preset metadata for Web UI."""
+def build_client_payload(data, weather_data=None, extra=None):
+    """Return data enriched with current weather snapshot and vocab catalog/progress for Web UI."""
     if weather_data is None:
         weather_data = get_weather_data(data.get("weather") or {}, WEATHER_CACHE_PATH, force=False)
     out = copy.deepcopy(data)
     out["weather_live"] = weather_data
     out["today"] = datetime.now(CST).strftime("%Y-%m-%d")
+    out["vocab_catalog"] = get_catalog()
+    out["vocab_progress"] = get_vocab_progress(data)
+    if extra:
+        out.update(extra)
     return out
 
 
 def fetch_word_definition(word):
-    """Fetches word phonetic, translation, and example via public dict API."""
+    """Fetches word phonetic, translation, and example. Checks built-in PEP vocab first, then Youdao API."""
     clean_word = word.strip().lower()
+    builtin = lookup_builtin_word(clean_word)
+    if builtin:
+        return builtin
+
     try:
         url = f"https://dict.youdao.com/suggest?q={urllib.parse.quote(clean_word)}&num=1&doctype=json"
         req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0"})
@@ -449,10 +562,6 @@ def fetch_word_definition(word):
                 }
     except Exception:
         pass
-
-    for w in BUILTIN_WORDS:
-        if w["word"].lower() == clean_word:
-            return w
 
     return {
         "word": clean_word,
@@ -829,6 +938,23 @@ HTML_PAGE = """<!DOCTYPE html>
     .word-phonetic { font-size: 13px; color: #6b7280; font-family: monospace; }
     .word-trans { font-size: 14px; color: #1f2937; font-weight: 500; }
     .word-delete { position: absolute; top: 8px; right: 8px; }
+    .vocab-panel {
+      background: #f9fafb;
+      border: 1px solid #e5e7eb;
+      border-radius: 12px;
+      padding: 12px;
+      margin-bottom: 12px;
+    }
+    .vocab-meta-row {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 8px;
+      font-size: 13px;
+      color: #374151;
+      margin: 8px 0 10px 0;
+    }
 
     /* Preview */
     .preview-box { text-align: center; padding: 6px 0; }
@@ -1000,10 +1126,30 @@ HTML_PAGE = """<!DOCTYPE html>
     <div class="card" id="sec-words">
       <div class="card-title">
         <span>🔤 重点生词管理</span>
-        <button class="action-btn" onclick="addRandomWord()">🎲 随机抽词</button>
+        <span style="font-size:12px; color:#6b7280; font-weight:400;">人教版分级词库</span>
+      </div>
+      <div class="vocab-panel">
+        <div class="input-row" style="margin-bottom:8px;">
+          <select id="vocabBookSelect" onchange="onVocabBookChange()"></select>
+          <select id="vocabUnitSelect" onchange="saveVocabScope()"></select>
+        </div>
+        <div class="vocab-meta-row">
+          <label style="display:inline-flex; align-items:center; gap:6px; cursor:pointer; font-weight:600;">
+            <input type="checkbox" id="vocabNoRepeat" onchange="saveVocabScope()" style="width:16px; height:16px; accent-color:#111827;">
+            <span>随机不重复</span>
+          </label>
+          <div style="display:flex; align-items:center; gap:8px;">
+            <span id="vocabProgressText" style="color:#6b7280; font-size:12px;">已学 0 / 0 词</span>
+            <button class="action-btn" style="padding:2px 6px; font-size:12px;" onclick="resetVocabProgress()">重置进度</button>
+          </div>
+        </div>
+        <div class="input-row" style="margin-bottom:0;">
+          <button class="btn" style="flex:1.6;" onclick="shuffleWordBatch()">🎲 换一批 (6个不重复)</button>
+          <button class="btn btn-secondary" style="flex:1;" onclick="addRandomWord()">＋ 抽 1 个</button>
+        </div>
       </div>
       <div class="input-row">
-        <input type="text" id="wordInput" placeholder="输入英文单词 (自动查释义)..." onkeydown="if(event.key==='Enter') addWord()">
+        <input type="text" id="wordInput" placeholder="也可手动输入英文单词添加..." onkeydown="if(event.key==='Enter') addWord()">
         <button class="btn" onclick="addWord()">添加</button>
       </div>
       <div id="wordList"></div>
@@ -1513,9 +1659,41 @@ HTML_PAGE = """<!DOCTYPE html>
     }
 
     function renderWordsUI() {
+      // 1. Render book & unit selectors
+      const catalog = appData.vocab_catalog || [];
+      const vs = appData.vocab_state || { book: 'pep_3a', unit: 'all', no_repeat: true };
+      const prog = appData.vocab_progress || { seen: 0, total: 0 };
+
+      const bookSel = document.getElementById('vocabBookSelect');
+      const unitSel = document.getElementById('vocabUnitSelect');
+      if (bookSel && catalog.length) {
+        bookSel.innerHTML = catalog.map(b =>
+          `<option value="${escapeHtml(b.id)}" ${b.id === vs.book ? 'selected' : ''}>${escapeHtml(b.name)} (${b.count}词)</option>`
+        ).join('');
+
+        const curBook = catalog.find(b => b.id === vs.book) || catalog[0];
+        if (unitSel && curBook) {
+          const opts = [`<option value="all" ${vs.unit === 'all' ? 'selected' : ''}>整册随机 (${curBook.count}词)</option>`];
+          (curBook.units || []).forEach(u => {
+            opts.push(`<option value="${escapeHtml(u.id)}" ${u.id === vs.unit ? 'selected' : ''}>${escapeHtml(u.name)} (${u.count}词)</option>`);
+          });
+          unitSel.innerHTML = opts.join('');
+        }
+      }
+
+      const nrCb = document.getElementById('vocabNoRepeat');
+      if (nrCb) nrCb.checked = vs.no_repeat !== false;
+      const progEl = document.getElementById('vocabProgressText');
+      if (progEl) {
+        progEl.innerText = vs.no_repeat !== false
+          ? `本范围已学 ${prog.seen} / ${prog.total} 词`
+          : `本范围共 ${prog.total} 词 (纯随机)`;
+      }
+
+      // 2. Render current words list
       const wordList = document.getElementById('wordList');
       if (!appData.words || !appData.words.length) {
-        wordList.innerHTML = '<div style="color:#9ca3af; font-size:13px; text-align:center; padding:12px 0;">暂无生词，点击右上角“随机抽词”或输入单词添加</div>';
+        wordList.innerHTML = '<div style="color:#9ca3af; font-size:13px; text-align:center; padding:12px 0;">暂无生词，点击上方“换一批”或手动输入添加</div>';
         return;
       }
       wordList.innerHTML = appData.words.map((w, index) => `
@@ -1528,6 +1706,44 @@ HTML_PAGE = """<!DOCTYPE html>
           <div class="word-trans">${escapeHtml(w.pos || '')} ${escapeHtml(w.trans || '')}</div>
         </div>
       `).join('');
+    }
+
+    async function onVocabBookChange() {
+      const book = document.getElementById('vocabBookSelect').value;
+      const no_repeat = document.getElementById('vocabNoRepeat').checked;
+      appData = await apiRequest('./api/word', 'POST', { action: 'set_scope', book, unit: 'all', no_repeat });
+      renderUI();
+      showToast('已切换词库范围');
+    }
+
+    async function saveVocabScope() {
+      const book = document.getElementById('vocabBookSelect').value;
+      const unit = document.getElementById('vocabUnitSelect').value;
+      const no_repeat = document.getElementById('vocabNoRepeat').checked;
+      appData = await apiRequest('./api/word', 'POST', { action: 'set_scope', book, unit, no_repeat });
+      renderUI();
+    }
+
+    async function shuffleWordBatch() {
+      const book = document.getElementById('vocabBookSelect').value;
+      const unit = document.getElementById('vocabUnitSelect').value;
+      const no_repeat = document.getElementById('vocabNoRepeat').checked;
+      const res = await apiRequest('./api/word', 'POST', { action: 'shuffle_batch', book, unit, no_repeat, count: 6 });
+      appData = res;
+      renderUI();
+      if (res.round_completed) {
+        showToast('🎉 本范围已学完一轮，已自动开启新一轮！');
+      } else {
+        showToast('已换一批 6 个新单词');
+      }
+    }
+
+    async function resetVocabProgress() {
+      const book = document.getElementById('vocabBookSelect').value;
+      const unit = document.getElementById('vocabUnitSelect').value;
+      appData = await apiRequest('./api/word', 'POST', { action: 'reset_progress', book, unit });
+      renderUI();
+      showToast('已重置当前范围学习进度');
     }
 
     async function addTodo() {
@@ -1565,9 +1781,13 @@ HTML_PAGE = """<!DOCTYPE html>
       showToast('单词添加成功');
     }
     async function addRandomWord() {
-      appData = await apiRequest('./api/word', 'POST', { action: 'random' });
+      const book = document.getElementById('vocabBookSelect')?.value;
+      const unit = document.getElementById('vocabUnitSelect')?.value;
+      const no_repeat = document.getElementById('vocabNoRepeat')?.checked;
+      const res = await apiRequest('./api/word', 'POST', { action: 'random', book, unit, no_repeat });
+      appData = res;
       renderUI();
-      showToast('已抽取新单词');
+      showToast(res.round_completed ? '🎉 已学完一轮并抽取新词' : '已抽取 1 个新单词');
     }
     async function deleteWord(index) {
       appData = await apiRequest('./api/word', 'POST', { action: 'delete', index });
@@ -1965,24 +2185,48 @@ class KindleDashboardHandler(BaseHTTPRequestHandler):
 
         elif path == "/api/word":
             action = req_json.get("action")
-            if action == "add":
+            vs = data["vocab_state"]
+            if "book" in req_json and req_json["book"]:
+                vs["book"] = str(req_json["book"])
+            if "unit" in req_json and req_json["unit"]:
+                vs["unit"] = str(req_json["unit"])
+            if "no_repeat" in req_json:
+                vs["no_repeat"] = bool(req_json["no_repeat"])
+
+            extra = {}
+            if action == "set_scope":
+                # Persist selected book/unit/no_repeat without changing current words
+                with open(DATA_FILE, "w", encoding="utf-8") as f:
+                    json.dump(data, f, ensure_ascii=False, indent=2)
+                self._send_json(build_client_payload(data))
+                return
+            elif action == "reset_progress":
+                scope = _vocab_scope_key(vs)
+                (vs.get("seen_map") or {}).pop(scope, None)
+                with open(DATA_FILE, "w", encoding="utf-8") as f:
+                    json.dump(data, f, ensure_ascii=False, indent=2)
+                self._send_json(build_client_payload(data))
+                return
+            elif action == "shuffle_batch":
+                count = int(req_json.get("count") or 6)
+                _, round_done = draw_words_from_scope(data, count=count, replace_all=True)
+                extra["round_completed"] = round_done
+            elif action == "add":
                 raw_word = req_json.get("word", "").strip()
                 if raw_word:
                     parsed = fetch_word_definition(raw_word)
                     data["words"].insert(0, parsed)
                     data["words"] = data["words"][:6]
             elif action == "random":
-                import random
-                chosen = random.choice(BUILTIN_WORDS)
-                data["words"].insert(0, chosen)
-                data["words"] = data["words"][:6]
+                _, round_done = draw_words_from_scope(data, count=1, replace_all=False)
+                extra["round_completed"] = round_done
             elif action == "delete":
                 idx = req_json.get("index", 0)
                 if 0 <= idx < len(data["words"]):
                     data["words"].pop(idx)
 
             data = save_data(data)
-            self._send_json(build_client_payload(data))
+            self._send_json(build_client_payload(data, extra=extra))
             return
 
         elif path == "/api/note":
