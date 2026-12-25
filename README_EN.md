@@ -23,7 +23,7 @@
 ## ✨ Key Features
 
 - ⚡ **Native Kindle `powerd` Hardware Deep Sleep & Scheduled Sync**  
-  Works with Kindle's native `powerd` state machine (`Screen Saver` -> `Ready to suspend` -> `rtcWakeup`) instead of fighting kernel wakelocks with `preventScreenSaver=1`. Wakes twice daily (**06:00 & 18:00 CST** by default), checks `/version` (with `ETag` / `304 Not Modified` to skip unchanged refreshes), waits for Wi-Fi radio power-down, and returns to true hardware suspend (**~4% battery drain per 12h** measured on KPW3).
+  Works with Kindle's native `powerd` state machine (`Screen Saver` -> `Ready to suspend` -> `rtcWakeup`) instead of fighting kernel wakelocks with `preventScreenSaver=1`. Wakes once daily at **00:01 CST** by default, checks `/version` (with `ETag` / `304 Not Modified` to skip unchanged refreshes), waits for Wi-Fi radio power-down, and returns to true hardware suspend (**~4% battery drain per 12h** measured on KPW3).
 - 🔋 **Top-Right Battery Gauge & Low-Battery Protection**  
   Reports Kindle's real-time battery level piggybacked on sync requests (`?bat=XX`, zero extra overhead), rendering a crisp jet-black battery icon in the top-right corner (inverted alert badge at ≤ 15%, automatic 6h protective suspend at < 10%) and mirroring the status in the mobile web portal.
 - 🧩 **Modular Customizable Widget Composition**  
@@ -50,7 +50,7 @@
 flowchart LR
     A["📱 Phone/PC Web Portal"] -->|"Compose Widgets, Vocab, Todos, Habits"| B["☁️ Server (Python / Docker)"]
     B -->|"On-Demand 1072x1448 Jet-Black PNG + ETag"| C["🖼️ /version & /screen.png"]
-    D["📖 Kindle (06:00 / 18:00 RTC or Manual)"] -->|"1. Wake Wi-Fi + Report ?bat="| C
+    D["📖 Kindle (Daily 00:01 RTC or Manual)"] -->|"1. Wake Wi-Fi + Report ?bat="| C
     C -->|"2. Check Version (304 Skip if Unchanged)"| D
     D -->|"3. Single-Pass eips -f -g Over Screensaver"| D
     D -->|"4. Power Down Wi-Fi -> powerd rtcWakeup Suspend"| D
@@ -104,10 +104,10 @@ Open `http://your-server-ip:8085/` in your browser to access the modular managem
    ```sh
    SERVER_URL="http://your-server-ip:8085/screen.png"
    ```
-   *(Optionally customize `MORNING_HOUR=6` and `EVENING_HOUR=18` at the top of `dashboard.sh`)*
+   *(Optionally customize `SYNC_HOUR=0` and `SYNC_MINUTE=1` at the top of `dashboard.sh`)*
 4. Safely eject USB and open **KUAL** -> **Kindle同步看板**:
    - **立即刷新一次看板**: Fetches the latest board immediately, then enters screensaver deep sleep;
-   - **启动定时自动看板 (低功耗)**: Fetches immediately and starts the 06:00 / 18:00 hardware deep sleep loop (restarts cleanly if already running);
+   - **启动定时自动看板 (低功耗)**: Fetches immediately and starts the daily 00:01 hardware deep sleep loop (restarts cleanly if already running);
    - **停止定时自动看板**: Cleanly stops the background daemon;
    - **查看运行状态与电量**: Displays daemon state, battery percentage, and version;
    - **Wi-Fi 在线更新看板脚本**: Pulls and applies the latest client scripts over Wi-Fi from `/kindle-files.zip`.

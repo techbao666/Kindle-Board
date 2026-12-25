@@ -6,9 +6,9 @@
 # 强制东八区北京时间（POSIX TZ 东八区为 CST-8）
 export TZ="CST-8"
 
-# 每日定点刷新时间（北京时间：每天 2 次，早上 06:00 与 晚上 18:00）
-MORNING_HOUR=6
-EVENING_HOUR=18
+# 每日定点刷新时间（北京时间：每天 1 次，凌晨 00:01 准时更新新一天日期与内容）
+SYNC_HOUR=0
+SYNC_MINUTE=1
 # 低电量自保阈值（%）
 LOW_BATTERY_THRESHOLD=10
 
@@ -192,7 +192,7 @@ sync_dashboard() {
     return 1
 }
 
-# 计算距离下一个定点刷新（北京时间 06:00 或 18:00）的精确休眠秒数
+# 计算距离下一次定点刷新（北京时间每日 00:01）的精确休眠秒数
 calc_sleep_time() {
     H=$(date '+%H' | sed 's/^0//')
     M=$(date '+%M' | sed 's/^0//')
@@ -202,21 +202,18 @@ calc_sleep_time() {
     S=${S:-0}
 
     NOW_SEC=$((H * 3600 + M * 60 + S))
-    T1=$((MORNING_HOUR * 3600))
-    T2=$((EVENING_HOUR * 3600))
+    TARGET_SEC=$((SYNC_HOUR * 3600 + SYNC_MINUTE * 60))
     DAY_SEC=86400
-    # 5 分钟防抖窗口：若 RTC 提前几秒唤醒并刚刷完，直接跳过本次瞄准下一个定点
+    # 5 分钟防抖窗口：若 RTC 提前几秒唤醒并刚刷完，直接瞄准次日 00:01
     MARGIN=300
 
-    if [ "$NOW_SEC" -lt $((T1 - MARGIN)) ]; then
-        SECS=$((T1 - NOW_SEC))
-    elif [ "$NOW_SEC" -lt $((T2 - MARGIN)) ]; then
-        SECS=$((T2 - NOW_SEC))
+    if [ "$NOW_SEC" -lt $((TARGET_SEC - MARGIN)) ]; then
+        SECS=$((TARGET_SEC - NOW_SEC))
     else
-        SECS=$((DAY_SEC - NOW_SEC + T1))
+        SECS=$((DAY_SEC - NOW_SEC + TARGET_SEC))
     fi
 
-    [ "$SECS" -lt 300 ] && SECS=300
+    [ "$SECS" -lt 60 ] && SECS=60
     echo "$SECS"
 }
 
@@ -309,7 +306,7 @@ suspend_via_powerd() {
             *wakeupFromSuspend*)
                 REMAINING=$((REMAINING - ELAPSED))
                 # 如果被非闹钟中断提前唤醒（还剩超过 60 秒），不开 Wi-Fi 直接续睡
-                if [ "$REMAINING" -gt 60 ] && [ "$EARLY_COUNT" -lt 12 ]; then
+                if [ "$REMAINING" -gt 60 ] && [ "$EARLY_COUNT" -lt 24 ]; then
                     EARLY_COUNT=$((EARLY_COUNT + 1))
                     log "Early wakeup after ${ELAPSED}s, resuming suspend for remaining ${REMAINING}s (#${EARLY_COUNT})."
                     continue
@@ -365,7 +362,8 @@ fi
 
 echo $$ > "$LOCK_FILE"
 rm -f "$STOP_FILE"
-log "Dashboard daemon started (PID $$, schedule=${MORNING_HOUR}:00/${EVENING_HOUR}:00 CST, bat=$(get_battery)%)."
+SYNC_LABEL=$(printf '%02d:%02d' "$SYNC_HOUR" "$SYNC_MINUTE")
+log "Dashboard daemon started (PID $$, daily schedule=${SYNC_LABEL} CST, bat=$(get_battery)%)."
 
 # 首次启动：确保关闭背光并立刻拉取最新画面，再切入原生屏保态覆写看板
 FIRST_RUN=1
@@ -393,7 +391,7 @@ while true; do
         continue
     fi
 
-    # 2. 首次启动立即刷新并切入屏保；之后每天 06:00 和 18:00 到点静默同步
+    # 2. 首次启动立即刷新并切入屏保；之后每天 00:01 到点静默同步
     if [ "$FIRST_RUN" -eq 1 ]; then
         FIRST_RUN=0
         sync_dashboard 1 0
