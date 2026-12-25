@@ -579,11 +579,30 @@ def measure_countdown(data, cfg, weather_data):
     return {"min_h": 134, "pref_h": 154, "flexible": False}
 
 
+def _sort_countdowns(items, today):
+    """Sort countdowns so soonest upcoming deadlines come first, then countup milestones, then past events."""
+    def _key(item):
+        mode = item.get("mode", "countdown")
+        target_str = str(item.get("date", "")).strip()
+        try:
+            target_d = datetime.strptime(target_str, "%Y-%m-%d").date()
+            diff = (target_d - today).days
+        except Exception:
+            return (3, 999999)
+        if mode == "countup":
+            return (1, -(today - target_d).days)
+        if diff >= 0:
+            return (0, diff)
+        return (2, abs(diff))
+    return sorted(items or [], key=_key)
+
+
 def render_countdown(draw, x, y, w, h, data, cfg, weather_data, now):
     compact = h < 146
     bar_h = 36 if compact else 40
     max_items = max(1, min(3, int(cfg.get("max_items") or 3)))
-    items = (data.get("countdowns") or [])[:max_items]
+    today = now.date()
+    items = _sort_countdowns(data.get("countdowns") or [], today)[:max_items]
 
     draw_section_bar(
         draw, x, y, w, bar_h,
@@ -600,7 +619,6 @@ def render_countdown(draw, x, y, w, h, data, cfg, weather_data, now):
         draw_text_vcenter(draw, x + 24, body_y + body_h / 2, "暂无倒数日，可在手机端添加目标日期~", get_font(26), fill=0)
         return
 
-    today = now.date()
     gap = 18
     n = len(items)
     card_w = (w - gap * (n - 1)) // n

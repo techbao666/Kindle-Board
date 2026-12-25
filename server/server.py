@@ -1536,13 +1536,24 @@ HTML_PAGE = """<!DOCTYPE html>
 
     function renderCountdownsUI() {
       const list = document.getElementById('countdownList');
-      const items = appData.countdowns || [];
-      if (!items.length) {
+      const rawItems = appData.countdowns || [];
+      if (!rawItems.length) {
         list.innerHTML = '<div style="color:#9ca3af; font-size:13px; text-align:center; padding:12px 0;">暂无倒数日事件</div>';
         return;
       }
       const todayStr = appData.today || new Date().toISOString().slice(0, 10);
       const todayMs = new Date(todayStr + 'T00:00:00').getTime();
+      const getSortScore = (c) => {
+        const targetMs = new Date((c.date || todayStr) + 'T00:00:00').getTime();
+        const diff = Math.round((targetMs - todayMs) / 86400000);
+        if (c.mode === 'countup') return [1, diff];
+        if (diff >= 0) return [0, diff];
+        return [2, Math.abs(diff)];
+      };
+      const items = [...rawItems].sort((a, b) => {
+        const sa = getSortScore(a), sb = getSortScore(b);
+        return sa[0] !== sb[0] ? sa[0] - sb[0] : sa[1] - sb[1];
+      });
       list.innerHTML = items.map(c => {
         const targetMs = new Date((c.date || todayStr) + 'T00:00:00').getTime();
         const diff = Math.round((targetMs - todayMs) / 86400000);
