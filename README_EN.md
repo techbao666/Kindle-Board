@@ -1,7 +1,7 @@
 # 📖 Kindle-Board
 
-> **Transform your retired Kindle into an ultra-low-power E-ink sync dashboard.**  
-> Real-time mobile sync for daily to-dos, vocabulary flashcards, and custom memos. Elegant always-on E-ink display with **2–3 weeks of battery life** on a single charge!
+> **Turn your idle Kindle into a customizable, modular, ultra-low-power E-ink dashboard.**  
+> Compose weather, countdowns, lunar calendar & year progress, 7-day habit tracker, graded vocabulary flashcards, and to-dos from your phone. Powered by Kindle's native `powerd` hardware suspend for weeks of battery life on a single charge!
 
 <p align="center">
   <b><a href="README.md">简体中文</a></b> | <b>English</b>
@@ -22,19 +22,25 @@
 
 ## ✨ Key Features
 
-- ⚡ **Ultra-Low-Power Hardware Deep Sleep (2–3 Weeks Battery Life)**  
-  Unlike typical DIY dashboard projects that drain the battery in 24 hours by keeping Wi-Fi constantly active, **Kindle-Board powers down the Wi-Fi chip immediately after fetching the screen image** and triggers Linux RTC hardware suspend (`echo mem > /sys/power/state`). The microampere standby current allows you to place it anywhere cable-free for weeks.
-- 📱 **Responsive Mobile Web Portal**  
-  No companion app required. Access the intuitive web control panel from any mobile or desktop browser. Check off completed items, add new tasks, or enter vocabulary words with automated dictionary definitions.
-- 🔤 **Optimized for Distance Viewing (1–2 Meters)**  
-  Engineered specifically for viewing from a distance (bathroom mirror, dressing table, or bedside desk). Features high-legibility two-column card layout with large **56px bold typography** and concise translations.
-- 🎨 **100% Jet-Black E-Ink Contrast (Zero Fading or Washed-Out Grays)**  
-  Eliminates the "faded pencil" look caused by half-tone gray shades on E-ink screens. All text and borders are rendered in pure black (`#000000`), utilizing maximum physical microcapsule particle attraction for laser-printer sharpness.
-- 🛡️ **Atomic Safe Refresh & Anti-DoubleClick Lock**  
-  Features concurrency locking (`dashboard_once.lock`) and strictly verifies file integrity (>10KB) before triggering screen clear. Even with rapid tapping or unstable Wi-Fi, the screen will **never turn blank or white**.
+- ⚡ **Native Kindle `powerd` Hardware Deep Sleep & Scheduled Sync**  
+  Works with Kindle's native `powerd` state machine (`Screen Saver` -> `Ready to suspend` -> `rtcWakeup`) instead of fighting kernel wakelocks with `preventScreenSaver=1`. Wakes twice daily (**06:00 & 18:00 CST** by default), checks `/version` (with `ETag` / `304 Not Modified` to skip unchanged refreshes), waits for Wi-Fi radio power-down, and returns to true hardware suspend (**~4% battery drain per 12h** measured on KPW3).
+- 🔋 **Top-Right Battery Gauge & Low-Battery Protection**  
+  Reports Kindle's real-time battery level piggybacked on sync requests (`?bat=XX`, zero extra overhead), rendering a crisp jet-black battery icon in the top-right corner (inverted alert badge at ≤ 15%, automatic 6h protective suspend at < 10%) and mirroring the status in the mobile web portal.
+- 🧩 **Modular Customizable Widget Composition**  
+  Add, remove, reorder, and tune item counts for widgets directly from your phone—with 4 one-tap presets and a two-phase elastic layout engine that never clips or overlaps:
+  - **Header / Footer**: Large date & weekday, zero-dependency **Chinese Lunar calendar / 24 solar terms / festivals**, **year progress bar**, optional **mini weather pill**, and custom **footer memo**;
+  - **🌦️ Weather Card**: Free, keyless Open-Meteo integration with crisp pure-black vector weather icons, 3-day forecast, feels-like / humidity / rain probability, and daily tips (coarse-grained caching to preserve battery);
+  - **⏳ Countdowns & Milestones**: Up to 3 side-by-side large-number cards supporting both countdowns ("X days left") and count-up streaks ("X days kept");
+  - **✅ Daily Habit Tracker**: 7-day high-contrast dot matrix with streak badges and mobile tap-to-check/backfill;
+  - **🔤 Graded Vocabulary Cards**: Built-in PEP Primary School Grades 3–6 unit-by-unit vocabulary (8 books, 460 words) + advanced words, featuring **whole-book / per-unit shuffle, non-repeating round progress tracking, one-tap 6-word batch shuffle**, and manual dictionary lookup;
+  - **📋 To-Do Checklist**: Large-font checklist that elastically fills remaining vertical space.
+- 📡 **Wi-Fi Over-the-Air (OTA) Client Updates**  
+  Once installed via USB the first time, future Kindle script updates can be pulled directly over Wi-Fi from KUAL (**"Wi-Fi 在线更新看板脚本"**)—no USB cable required.
+- 🔐 **Password-Protected Mobile Portal & Pure-Black E-Ink Contrast**  
+  Protected by configurable `KINDLE_ADMIN_PASSWORD`; rendered in 100% pure black (`#000000`) for laser-sharp legibility from 1–2 meters away.
 - 🔄 **Dual Mode Support (Jailbroken & Non-Jailbroken)**  
-  - **Jailbreak Low-Power Mode**: Native KUAL launcher extension with background RTC deep sleep daemon;
-  - **No-Jailbreak Web Mode**: Plug into power and open the Kindle Experimental Web Browser to `/view` for automated, full-screen silent refreshes.
+  - **Jailbroken Mode (Recommended)**: KUAL extension with native `powerd` suspend; press the physical power button anytime to resume normal reading, and lock again to restore the board automatically;
+  - **No-Jailbreak Web Mode**: Open Kindle Experimental Web Browser to `/view` for version-checked silent updates while plugged in.
 
 ---
 
@@ -42,24 +48,24 @@
 
 ```mermaid
 flowchart LR
-    A["📱 Phone/PC Web UI"] -->|"Add/Update Todos, Words, Notes"| B["☁️ Server (Python / Docker)"]
-    B -->|"Pillow 1072x1448 Grayscale Synthesis"| C["🖼️ /screen.png"]
-    D["📖 Kindle (Low-Power RTC / Manual)"] -->|"1. Wake Wi-Fi"| C
-    C -->|"2. Download & Verify Image"| D
-    D -->|"3. eips / FBInk Full Screen Refresh"| D
-    D -->|"4. Cut Wi-Fi & Enter RTC Suspend"| D
+    A["📱 Phone/PC Web Portal"] -->|"Compose Widgets, Vocab, Todos, Habits"| B["☁️ Server (Python / Docker)"]
+    B -->|"On-Demand 1072x1448 Jet-Black PNG + ETag"| C["🖼️ /version & /screen.png"]
+    D["📖 Kindle (06:00 / 18:00 RTC or Manual)"] -->|"1. Wake Wi-Fi + Report ?bat="| C
+    C -->|"2. Check Version (304 Skip if Unchanged)"| D
+    D -->|"3. Single-Pass eips -f -g Over Screensaver"| D
+    D -->|"4. Power Down Wi-Fi -> powerd rtcWakeup Suspend"| D
 ```
 
 ---
 
 ## 🚀 Server Deployment
 
-The server is extremely lightweight (Pure Python + Pillow, memory footprint < 10MB) and runs on any minimal VPS, Raspberry Pi, or home NAS.
+Lightweight pure Python + Pillow (~25 MB RAM, zero external database or weather API key required).
 
 ### Method 1: Docker (Recommended)
 
 ```bash
-git clone https://github.com/baoyiuon/Kindle-Board.git
+git clone https://github.com/techbao666/Kindle-Board.git
 cd Kindle-Board/docker
 
 # Start container (Default port: 8085, persistent data in ./data)
@@ -69,49 +75,48 @@ docker compose up -d
 ### Method 2: Native Python
 
 ```bash
-git clone https://github.com/baoyiuon/Kindle-Board.git
+git clone https://github.com/techbao666/Kindle-Board.git
 cd Kindle-Board
 
-# Install font dependencies (Debian/Ubuntu: MicroHei Chinese + DejaVu IPA fonts)
-sudo apt update && sudo apt install -y fonts-wqy-microhei fonts-dejavu-core
+# Install Chinese & IPA vector fonts (Debian/Ubuntu)
+sudo apt update && sudo apt install -y fonts-wqy-microhei fonts-wqy-zenhei fonts-dejavu-core
 
-# Install Python requirements and start
+# Install Pillow and start (optional KINDLE_ADMIN_PASSWORD env var)
 pip install -r server/requirements.txt
-python3 server/server.py 8085
+KINDLE_ADMIN_PASSWORD="your-password" python3 server/server.py 8085
 ```
 
-Open `http://your-server-ip:8085/` in your browser to access the management portal!
+Open `http://your-server-ip:8085/` in your browser to access the modular management portal!
 
 ---
 
 ## 📖 Kindle Client Setup
 
-### 1. Jailbroken Mode (Recommended for Long Battery Life)
+### 1. Jailbroken Mode (Recommended for Multi-Week Battery Life)
 
-**Prerequisites**: Your Kindle is jailbroken and has **KUAL** installed (compatible with LanguageBreak, WinterBreak, WatchThis, etc.).
+**Prerequisites**: Jailbroken Kindle with **KUAL** installed (LanguageBreak / WinterBreak / WatchThis).
 
-1. Connect your Kindle to your PC via USB cable;
-2. Copy the files from the `client/` directory to your Kindle root storage:
-   - Copy `client/dashboard.sh` to Kindle root (`/mnt/us/dashboard.sh`);
-   - Copy `client/extensions/kindle_dashboard` into Kindle's `extensions/` directory;
-3. Open `dashboard.sh` on your Kindle and update `SERVER_URL` to your server address:
+1. Connect your Kindle to your PC using a **data-capable USB cable**;
+2. Copy files from `client/` to your Kindle root storage:
+   - `client/dashboard.sh` -> `/mnt/us/dashboard.sh`
+   - `client/extensions/kindle_dashboard` -> `/mnt/us/extensions/kindle_dashboard`
+3. Edit `dashboard.sh` on your Kindle (keep Unix LF line endings) and set `SERVER_URL`:
    ```sh
    SERVER_URL="http://your-server-ip:8085/screen.png"
    ```
-4. Safely eject USB. Open **KUAL** on your Kindle:
-   - Tap **【Kindle同步看板】** -> **【立即刷新一次看板】** to fetch and render the latest board on demand!
-   - Tap **【启动定时自动看板 (低功耗)】** to start the automatic low-power background loop.
+   *(Optionally customize `MORNING_HOUR=6` and `EVENING_HOUR=18` at the top of `dashboard.sh`)*
+4. Safely eject USB and open **KUAL** -> **Kindle同步看板**:
+   - **立即刷新一次看板**: Fetches the latest board immediately, then enters screensaver deep sleep;
+   - **启动定时自动看板 (低功耗)**: Fetches immediately and starts the 06:00 / 18:00 hardware deep sleep loop (restarts cleanly if already running);
+   - **停止定时自动看板**: Cleanly stops the background daemon;
+   - **查看运行状态与电量**: Displays daemon state, battery percentage, and version;
+   - **Wi-Fi 在线更新看板脚本**: Pulls and applies the latest client scripts over Wi-Fi from `/kindle-files.zip`.
 
-### 2. Non-Jailbroken Mode (Zero Setup)
+### 2. Non-Jailbroken Mode
 
-If your Kindle is not jailbroken or cannot be jailbroken on newer firmware:
-1. Connect Kindle to Wi-Fi and plug into a power cable;
-2. Open the top-right menu -> **Experimental Web Browser**;
-3. Enter your server view address:
-   ```text
-   http://your-server-ip:8085/view
-   ```
-4. The screen will render full-screen and automatically check and refresh every 60 seconds.
+1. Keep Kindle connected to Wi-Fi and power;
+2. Open **Experimental Web Browser** and navigate to `http://your-server-ip:8085/view`;
+3. Polls `/version` every 60 seconds and only reloads the image when content changes.
 
 ---
 
@@ -119,7 +124,7 @@ If your Kindle is not jailbroken or cannot be jailbroken on newer firmware:
 
 | Kindle Model | Resolution | Compatibility | Notes |
 | :--- | :--- | :---: | :--- |
-| **Kindle Paperwhite 3 (KPW3)** | 1072 × 1448 (300 PPI) | Native Supported | Primary reference device |
+| **Kindle Paperwhite 3 (KPW3)** | 1072 × 1448 (300 PPI) | Native Supported | Primary verified hardware (FW ≤ 5.16.2.1.1) |
 | **Kindle Paperwhite 4 (KPW4)** | 1072 × 1448 (300 PPI) | Native Supported | 300 PPI Carta HD |
 | **Kindle Voyage (KV)** | 1072 × 1448 (300 PPI) | Native Supported | Classic haptic buttons |
 | **Kindle Oasis 1/2/3** | 1072 × 1448 / Equivalent | Native Supported | High contrast screen |
@@ -132,18 +137,18 @@ If your Kindle is not jailbroken or cannot be jailbroken on newer firmware:
 ## ❓ Frequently Asked Questions (FAQ)
 
 <details>
-<summary><b>Q: Why does the screen flash when refreshing?</b></summary>
-This is the physical characteristic of E-ink technology (GC16 global waveform reset). It eliminates ghosting from the previous frame and restores maximum pigment contrast.
+<summary><b>Q: How do I read books or refresh manually while the auto daemon is active?</b></summary>
+Press the physical **Power Button** once to unlock Kindle normally—the daemon automatically pauses while you use the device and restores the dashboard once you lock the screen again. To force an immediate update, tap either manual refresh or start daemon inside KUAL.
 </details>
 
 <details>
-<summary><b>Q: Why does touchscreen become unresponsive in automatic daemon mode?</b></summary>
-To achieve 2–3 weeks of battery life, the daemon cuts power to CPU and touch sensors immediately after refreshing. Press the physical **Power Button** once to wake the device, or use KUAL to stop the daemon and revert to on-demand manual refresh mode.
+<summary><b>Q: Why does my Kindle only charge without appearing as a USB drive?</b></summary>
+Most often the Micro-USB cable is charge-only (missing data wires). Switch to a data-capable USB cable directly on a motherboard port. After the initial install, future updates can be done cable-free using the built-in KUAL Wi-Fi OTA menu item.
 </details>
 
 <details>
-<summary><b>Q: Why do phonetic symbols or icons show as square boxes (tofu)?</b></summary>
-If hosting on your own server, ensure `fonts-dejavu-core` is installed on your Linux system (already bundled in the Docker image).
+<summary><b>Q: Why do phonetic symbols show as square boxes (tofu)?</b></summary>
+Ensure `fonts-wqy-microhei`, `fonts-wqy-zenhei`, and `fonts-dejavu-core` are installed on your Linux host (already included in the Docker image).
 </details>
 
 ---

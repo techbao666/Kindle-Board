@@ -1,7 +1,7 @@
 # 📖 Kindle 同步看板 (Kindle-Board)
 
-> **让闲置 Kindle 变身实用低功耗桌面/镜前墨水屏看板。**  
-> 手机端随时随地同步待办事项、每日重点生词与便签，墨水屏优雅常显，充一次电稳定续航 2～3 周！
+> **让闲置 Kindle 变身实用、可自由组合的超低功耗桌面/镜前墨水屏看板。**  
+> 手机端随时随地编排天气、倒数日、农历进度、习惯打卡、人教版小学英语生词与待办事项；基于 Kindle 原生 `powerd` 硬件深度休眠，每天定点静默同步，充一次电稳定续航数周！
 
 <p align="center">
   <b>简体中文</b> | <b><a href="README_EN.md">English</a></b>
@@ -22,19 +22,25 @@
 
 ## ✨ 核心特性
 
-- ⚡ **超低功耗硬件深度休眠（2～3 周真长续航）**  
-  区别于市面上“开着 Wi-Fi 一天就耗尽电量”的方案，本项目在刷新完成后**立即切断 Wi-Fi**，并通过 Linux RTC 闹钟将整机推入挂起休眠（`echo mem > /sys/power/state`）。电子墨水断电常驻，整机微安级功耗，无须持续连线。
-- 📱 **响应式移动端 Web 管理后台**  
-  无需安装任何客户端 App，手机或电脑浏览器直接打开管理面板。随时划掉已办事项、添加待办、录入生词并自动调取词典提炼释义。
-- 🔤 **专为 1～2 米远距离视距定制**  
-  针对洗漱台、梳妆镜前或书桌远端视距，采用双列超大字号排版（英文 56px 加粗 / 中文 34px），字迹醒目大气，一眼即清。
-- 🎨 **100% 纯黑墨水屏高对比度（拒绝“掉色”发虚）**  
-  彻底摒弃在墨水屏上会呈现为“半透明/铅笔擦痕”的灰度字体，全文字与卡片均采用 100% 纯黑色阶（#000000），微胶囊物理颗粒完全吸附，质感如同激光印刷。
-- 🛡️ **原子化安全刷新与防连击锁**  
-  加入并发互斥锁（`dashboard_once.lock`），并严格校验新图片完整性（>10KB）后才执行清屏，彻底杜绝手滑连击导致的“白屏”问题。
-- 🔄 **双模式全覆盖（越狱版 / 免越狱版）**  
-  - **越狱进阶模式**：配合 KUAL 扩展插件，单次按需刷新或定时低功耗常驻；
-  - **免越狱小白模式**：接通电源线，打开 Kindle 自带的“体验版网页浏览器”访问 `/view` 页面，全屏自动静默刷新。
+- ⚡ **Kindle 原生 `powerd` 硬件深度休眠 + 定点省电同步**  
+  摒弃容易被系统唤醒锁拒绝的 `preventScreenSaver=1` 假休眠，改为顺应 Kindle 原生 `powerd` 状态机（`Screen Saver` -> `Ready to suspend` -> `rtcWakeup` 硬件挂起）。默认每天 **06:00 与 18:00**（北京时间）准时唤醒，联网比对 `/version`（支持 `ETag` / `304 Not Modified`，内容无变化直接跳过下载与刷屏），完成后等待 Wi-Fi 射频彻底下电再深睡，KPW3 实测 **12 小时仅耗电 ~4%**。
+- 🔋 **右上角实时电量显示与低电量保护**  
+  Kindle 同步时顺带上报自身电量（零额外请求），看板右上角直接以纯黑矢量电池图标展示实时百分比，电量 ≤ 15% 自动反白高亮警示，低于 10% 自动进入 6 小时低电量保护休眠；手机端顶部同步展示 Kindle 实时电量。
+- 🧩 **自由模块化自定义组合排版**  
+  手机 Web 管理后台支持像小组件一样**按需添加/移出模块、自由调整上下顺序、设置展示条数**，并提供 4 套一键预设（日常桌面 / 学习背词 / 经典极简 / 全能展示）。动态高度分配引擎自动适配 1~5 个模块组合，零重叠不裁切：
+  - **顶部 / 底部配件**：公历大日期、纯本地计算的**农历/干支生肖/二十四节气/传统节日**、**年度进度条**、**右上角迷你天气**、**底部便签/鼓励语**；
+  - **🌦️ 天气预报卡片**：基于 Open-Meteo 免费免 Key 接口，支持手绘纯黑矢量天气图标、体感/湿度/降水概率、今明后 3 天预报与出行建议（服务端按粗粒度缓存，不破坏低功耗）；
+  - **⏳ 倒数日与纪念日**：支持 1~3 张并排大字卡片，支持倒数「还有 X 天」与正数「已坚持 X 天」；
+  - **✅ 每日习惯打卡**：近 7 日黑白点阵实心圆白勾矩阵 + 连续打卡天数徽章，手机端支持今日打卡与近 7 日补签；
+  - **🔤 重点生词（内置人教版 PEP 小学 3~6 年级词库）**：内置三年级上册至六年级下册共 8 册（按 Unit 1 ~ Unit 6 分单元）及进阶词库，支持**整册随机 / 单单元随机 / 随机不重复与学习进度追踪 / 一键换一批（6 词）**，同时支持手动输入单词自动查词；
+  - **📋 待办事项清单**：大字高对比度复选框清单，自动弹性利用剩余画布空间。
+- 📡 **Wi-Fi 一键在线更新客户端脚本（OTA）**  
+  初次用数据线装好 KUAL 插件后，后续调整休眠策略或升级脚本只需在 Kindle 的 KUAL 菜单点击 **「Wi-Fi 在线更新看板脚本」**，自动联网拉取最新脚本覆盖，彻底告别反复插线。
+- 🔐 **管理后台密码鉴权 + 100% 纯黑高对比渲染**  
+  手机管理面板支持密码验证（可通过 `KINDLE_ADMIN_PASSWORD` 环境变量自定义）；全文字与边框均采用 100% 纯黑色阶（`#000000`），远距离清晰如激光印刷。
+- 🔄 **双模式全覆盖（越狱低功耗版 / 免越狱浏览器版）**  
+  - **越狱模式（推荐）**：配合 KUAL 扩展插件实现按需手动刷新、每日定点超长待机与 Wi-Fi OTA 更新；按电源键随时解锁回原系统，锁屏自动恢复看板；
+  - **免越狱模式**：接通电源线，打开 Kindle「体验版网页浏览器」访问 `/view` 即可按版本号增量静默刷新。
 
 ---
 
@@ -42,76 +48,75 @@
 
 ```mermaid
 flowchart LR
-    A["📱 手机/电脑 Web UI"] -->|"实时修改 待办 / 生词 / 便签"| B["☁️ 服务端 (Python / Docker)"]
-    B -->|"Pillow 纯黑 1072x1448 矢量合成"| C["🖼️ /screen.png"]
-    D["📖 Kindle (低功耗定时 / 手动)"] -->|"1. 唤醒 Wi-Fi"| C
-    C -->|"2. 下载校验完整图片"| D
-    D -->|"3. eips / FBInk 全刷墨水屏"| D
-    D -->|"4. 切断 Wi-Fi 并进入 RTC 挂起深睡"| D
+    A["📱 手机/电脑 Web 管理端"] -->|"组合模块 / 选词 / 待办 / 打卡 / 倒数日"| B["☁️ 服务端 (Python / Docker)"]
+    B -->|"按需渲染 1072x1448 纯黑 PNG + ETag"| C["🖼️ /version & /screen.png"]
+    D["📖 Kindle (06:00 / 18:00 唤醒或手动)"] -->|"1. 唤醒 Wi-Fi + 上报电量 ?bat="| C
+    C -->|"2. 比对版本 (无变更直接 304 续睡)"| D
+    D -->|"3. eips -f -g 单次全刷覆写屏保"| D
+    D -->|"4. 等待 Wi-Fi 下电 -> powerd rtcWakeup 深睡"| D
 ```
 
 ---
 
 ## 🚀 服务端快速部署
 
-服务端极其轻量（纯 Python + Pillow，内存占用 < 10MB），支持多种部署方式。
+服务端仅依赖 Python 标准库 + Pillow（内存占用 ~25MB，无需额外数据库或第三方天气 Key），支持 Docker 与原生 Python 部署。
 
 ### 方式一：Docker 一键部署（推荐）
 
 ```bash
-git clone https://github.com/baoyiuon/Kindle-Board.git
+git clone https://github.com/techbao666/Kindle-Board.git
 cd Kindle-Board/docker
 
-# 启动容器（默认映射端口 8085，数据持久化保存在 ./data 目录）
+# 启动容器（默认端口 8085，数据保存在 ./data，可在 docker-compose.yml 设置 KINDLE_ADMIN_PASSWORD）
 docker compose up -d
 ```
 
 ### 方式二：Python 直接运行
 
 ```bash
-git clone https://github.com/baoyiuon/Kindle-Board.git
+git clone https://github.com/techbao666/Kindle-Board.git
 cd Kindle-Board
 
-# 安装字体依赖（Linux 环境需安装文泉驿中文字体与 DejaVu 国际音标矢量字体）
-sudo apt update && sudo apt install -y fonts-wqy-microhei fonts-dejavu-core
+# 安装中文字体与国际音标矢量字体（Debian/Ubuntu）
+sudo apt update && sudo apt install -y fonts-wqy-microhei fonts-wqy-zenhei fonts-dejavu-core
 
-# 安装 Python 依赖并启动
+# 安装 Pillow 并启动（可选通过环境变量设置管理密码）
 pip install -r server/requirements.txt
-python3 server/server.py 8085
+KINDLE_ADMIN_PASSWORD="你的管理密码" python3 server/server.py 8085
 ```
 
-访问 `http://你的服务器IP:8085/` 即可进入手机管理面板！
+访问 `http://你的服务器IP:8085/` 即可进入手机端模块化管理中心！
 
 ---
 
 ## 📖 Kindle 客户端配置
 
-### 1. 越狱模式（推荐，实现长续航）
+### 1. 越狱模式（推荐，实现数周续航）
 
-**前置要求**：Kindle 已越狱并安装了 **KUAL**（支持各主流越狱方案如 LanguageBreak / WinterBreak / WatchThis）。
+**前置要求**：Kindle 已越狱并安装了 **KUAL**（支持 LanguageBreak / WinterBreak / WatchThis 等主流越狱方案）。
 
-1. 将 Kindle 通过 USB 数据线连接到电脑；
-2. 将本项目 `client/` 目录下的内容完整拷贝到 Kindle 存储根目录：
-   - 将 `client/dashboard.sh` 复制到 Kindle 根目录（`/mnt/us/dashboard.sh`）；
-   - 将 `client/extensions/kindle_dashboard` 复制到 Kindle 的 `extensions/` 目录下；
-3. 打开 Kindle 根目录下的 `dashboard.sh`，将其中的 `SERVER_URL` 修改为你部署的服务端地址：
+1. 将 Kindle 通过**支持数据传输的 USB 数据线**连接到电脑；
+2. 将本项目 `client/` 目录下的内容拷贝到 Kindle 存储根目录：
+   - `client/dashboard.sh` -> Kindle 根目录（`/mnt/us/dashboard.sh`）；
+   - `client/extensions/kindle_dashboard` -> Kindle 的 `extensions/kindle_dashboard`；
+3. 编辑 Kindle 根目录的 `dashboard.sh`，将 `SERVER_URL` 改为你的服务端地址（注意保持 Unix LF 换行符）：
    ```sh
    SERVER_URL="http://你的服务器IP:8085/screen.png"
    ```
-4. 安全弹出并断开 USB 连接，打开 Kindle 图书馆中的 **KUAL**：
-   - 点击 **【Kindle同步看板】** -> **【立即刷新一次看板】**，即可秒级拉取最新画面！
-   - 点击 **【启动定时自动看板 (低功耗)】**，设备将全自动在后台定时唤醒并休眠。
+   *(可按需在脚本顶部修改 `MORNING_HOUR=6`、`EVENING_HOUR=18` 调整每日定点刷新时间)*
+4. 安全弹出并断开 USB，打开 Kindle 书库里的 **KUAL** -> **【Kindle同步看板】**：
+   - **【立即刷新一次看板】**：立刻拉取最新画面，并在刷新后自动切入屏保深度休眠；
+   - **【启动定时自动看板 (低功耗)】**：立刻拉取最新画面并进入每天 06:00 / 18:00 硬件深睡循环（即使后台已在运行，再次点击也会自动重启并立即刷新）；
+   - **【停止定时自动看板】**：干净停止后台守护进程；
+   - **【查看运行状态与电量】**：在底部状态栏查看运行状态、电量与版本；
+   - **【Wi-Fi 在线更新看板脚本】**：后续升级脚本时直接点击，自动从服务器 `/kindle-files.zip` 下载覆盖，无需再连电脑。
 
 ### 2. 免越狱模式（零门槛）
 
-如果设备未越狱：
-1. 让 Kindle 保持连接 Wi-Fi，并插上电源线；
-2. 点击 Kindle 右上角菜单 -> **体验版网页浏览器**；
-3. 在地址栏直接输入：
-   ```text
-   http://你的服务器IP:8085/view
-   ```
-4. 页面将全屏显示看板图片，并每 60 秒自动检查并无缝刷新。
+1. 让 Kindle 保持连接 Wi-Fi 并插上电源线；
+2. 点击右上角菜单 -> **体验版网页浏览器**；
+3. 访问 `http://你的服务器IP:8085/view`（页面每 60 秒轮询 `/version`，内容变化时自动无缝刷新）。
 
 ---
 
@@ -119,7 +124,7 @@ python3 server/server.py 8085
 
 | Kindle 设备型号 | 屏幕分辨率 | 适配状态 | 备注 |
 | :--- | :--- | :---: | :--- |
-| **Kindle Paperwhite 3 (KPW3)** | 1072 × 1448 (300 PPI) | 完美原生支持 | 最佳测试基准机型 |
+| **Kindle Paperwhite 3 (KPW3)** | 1072 × 1448 (300 PPI) | 完美原生支持 | 实机深度休眠验证基准机型（FW ≤ 5.16.2.1.1） |
 | **Kindle Paperwhite 4 (KPW4)** | 1072 × 1448 (300 PPI) | 完美原生支持 | 300 PPI 高清灰阶 |
 | **Kindle Voyage (KV)** | 1072 × 1448 (300 PPI) | 完美原生支持 | 压感按键经典款 |
 | **Kindle Oasis 1/2/3** | 1072 × 1448 / 等效 | 完美原生支持 | 屏幕显示效果极佳 |
@@ -132,22 +137,22 @@ python3 server/server.py 8085
 ## ❓ 常见问题 (FAQ)
 
 <details>
-<summary><b>Q: 为什么刷新时屏幕会闪一下？</b></summary>
-这是电子墨水屏（E-ink）的物理清屏特性（GC16 全局波形重置），用于消除上一帧画面的墨水残影，确保最新字迹对比度达到最高。
+<summary><b>Q: 定时看板运行期间想临时看书或手动刷新怎么办？</b></summary>
+直接短按一下 Kindle 底部物理电源键即可解锁回到正常系统（后台守护进程会自动暂停，绝不抢屏）。看完书再次按电源键锁屏会自动恢复看板显示；如需立刻拉取刚修改的内容，在 KUAL 点「立即刷新一次看板」或「启动定时自动看板」即可。
 </details>
 
 <details>
-<summary><b>Q: 点击「启动定时自动看板」后为什么触屏不响应？</b></summary>
-自动模式为了实现几周的超长续航，刷新完成后立刻让 CPU 和触屏芯片进入了底层硬件挂起休眠（以省下微安级电量）。短按一下机身底部的【电源物理键】即可物理中断唤醒；或通过 KUAL 菜单点击【停止定时自动看板】退回纯手动刷新模式。
+<summary><b>Q: 为什么插上电脑只充电、不弹出 Kindle 盘符？</b></summary>
+绝大多数情况是手头使用的是「纯充电 Micro-USB 线」（只有供电两芯、没有数据芯）。更换一根支持数据传输的线并插到主机原生 USB 口即可；装好新版脚本后，以后更新只需用 KUAL 里的「Wi-Fi 在线更新看板脚本」，无需再插数据线。
 </details>
 
 <details>
 <summary><b>Q: 为什么音标或某些符号显示为方块？</b></summary>
-若自行在服务器部署，请确保 Linux 系统安装了支持全量国际音标的 `fonts-dejavu-core` 矢量字体包（Docker 镜像中已默认内置，无需手动配置）。
+自行在 Linux 服务器部署时，请确保安装了 `fonts-wqy-microhei`、`fonts-wqy-zenhei` 和 `fonts-dejavu-core`（Docker 镜像已内置）。
 </details>
 
 ---
 
 ## 📄 开源许可证
 
-本项目基于 [MIT License](LICENSE) 开源。欢迎提 Issue、PR 或分享你改造的个性化看板！
+本项目基于 [MIT License](LICENSE) 开源。欢迎提 Issue、PR 或分享你自定义的看板组合！
