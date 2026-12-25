@@ -8,7 +8,7 @@
 </p>
 
 <p align="center">
-  <img src="docs/images/preview.png" width="460" alt="Kindle同步看板实机渲染预览" />
+  <img src="docs/images/preview-v2.png" width="460" alt="Kindle同步看板实机渲染预览" />
 </p>
 
 <p align="center">

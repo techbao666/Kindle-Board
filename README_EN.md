@@ -8,7 +8,7 @@
 </p>
 
 <p align="center">
-  <img src="docs/images/preview.png" width="460" alt="Kindle-Board E-Ink Real Screen Preview" />
+  <img src="docs/images/preview-v2.png" width="460" alt="Kindle-Board E-Ink Real Screen Preview" />
 </p>
 
 <p align="center">
